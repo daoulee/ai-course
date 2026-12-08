@@ -63,9 +63,11 @@ void main() {
       final rectA = tester.getRect(barFinder.at(0));
       final rectB = tester.getRect(barFinder.at(1));
 
-      expect(rectA.width, closeTo(33.0, 0.1));
+      final gridWidth = tester.getSize(find.byType(WeeklyScheduleGrid)).width;
+      final cardWidth = (gridWidth - WeeklyScheduleGrid.timeAxisWidth) / 5 / 2;
+      expect(rectA.width, closeTo(cardWidth, 0.1));
       expect(rectA.height, closeTo(60.0, 0.1));
-      expect(rectB.width, closeTo(33.0, 0.1));
+      expect(rectB.width, closeTo(cardWidth, 0.1));
       expect(rectB.height, closeTo(30.0, 0.1));
       expect(rectB.left, closeTo(rectA.right, 0.1));
       expect(rectB.top, closeTo(rectA.top + 15.0, 0.1));
@@ -73,7 +75,7 @@ void main() {
       await tester.tap(barFinder.at(0));
       await tester.pumpAndSettle();
 
-      expect(find.text('수업 A'), findsOneWidget);
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('수업 A')), findsOneWidget);
       expect(find.textContaining('00:15 ~ 01:15'), findsOneWidget);
       expect(find.textContaining('강의실: 강의실 A'), findsOneWidget);
       expect(tester.takeException(), isNull);

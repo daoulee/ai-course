@@ -56,6 +56,8 @@ void main() {
 
       // 안내 문구가 보이는지 확인
       expect(find.text('종료 미정 수업은 수업 목록에서 확인할 수 있어요'), findsOneWidget);
+      expect(find.text('시간표에 표시할 수업이 없습니다.'), findsOneWidget);
+      expect(find.byType(SingleChildScrollView), findsNothing);
 
       // Case 2를 위한 기존 위젯 트리 제거 및 State 재생성 유도
       await tester.pumpWidget(const SizedBox.shrink());
@@ -121,6 +123,8 @@ void main() {
       // BottomSheet가 뜨는 방식에 따라 다를 수 있으므로 명확히 하기 위해 BottomSheet 존재 확인 후 descendant 사용
       final bottomSheet = find.byType(BottomSheet);
       expect(bottomSheet, findsOneWidget);
+      await tester.tap(find.descendant(of: bottomSheet, matching: find.text('월')));
+      await tester.pumpAndSettle();
       
       expect(find.descendant(of: bottomSheet, matching: find.text('수업 A')), findsOneWidget);
       expect(find.descendant(of: bottomSheet, matching: find.text('수업 B')), findsOneWidget);

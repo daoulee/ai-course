@@ -27,19 +27,11 @@ class _WeeklyScheduleScreenState extends State<WeeklyScheduleScreen> {
   ScheduleLoadState _loadState = ScheduleLoadState.loading;
   List<Lesson> _lessons = [];
   List<LessonPlacement> _placements = [];
-  late ScrollController _verticalScrollController;
 
   @override
   void initState() {
     super.initState();
-    _verticalScrollController = ScrollController(initialScrollOffset: 480.0);
     _loadLessons();
-  }
-
-  @override
-  void dispose() {
-    _verticalScrollController.dispose();
-    super.dispose();
   }
 
   /// 수업 데이터를 불러오고 배치 목록을 계산합니다.
@@ -126,11 +118,10 @@ class _WeeklyScheduleScreenState extends State<WeeklyScheduleScreen> {
       case ScheduleLoadState.success:
         return Column(
           children: [
-            // 1. 격자 영역 (Expanded를 통해 나머지 공간을 차지)
-            Expanded(
+            // 수업이 있는 시간만 표시하고 화면이 짧으면 세로로 스크롤합니다.
+            Flexible(
               child: WeeklyScheduleGrid(
                 placements: _placements,
-                verticalController: _verticalScrollController,
               ),
             ),
 

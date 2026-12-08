@@ -1,114 +1,136 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:notification_poc/screens/weekly_schedule_grid.dart';
-
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_poc/models/lesson.dart';
 import 'package:notification_poc/screens/weekly_schedule_grid.dart';
-import 'package:notification_poc/utils/schedule_overlap.dart';
+import 'package:notification_poc/utils/schedule_week.dart';
 
 void main() {
   group('WeeklyScheduleGrid 상세 검증 테스트', () {
-    testWidgets('가로/세로 스크롤 및 데이터 표시 정확도 검증', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 375,
-                height: 600,
-                child: WeeklyScheduleGrid(hourHeight: 60.0),
-              ),
-            ),
-          ),
+    testWidgets('세로 화면에서 월~금과 오전 수업의 표시 범위를 확인한다', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final lessons = [
+        Lesson(
+          id: 'morning',
+          name: '일반 수업',
+          classroom: 'Room 1',
+          dayOfWeek: DateTime.friday,
+          startHour: 9,
+          startMinute: 20,
+          endHour: 11,
+          endMinute: 10,
         ),
-      );
-      await tester.pumpAndSettle();
+      ];
 
-      expect(find.text('00:00'), findsOneWidget);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: WeeklyScheduleGrid(placements: computeAllPlacements(lessons: lessons)),
+        ),
+      ));
 
-      final verticalScrollFinder = find.byWidgetPredicate(
-        (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.vertical
-      );
-      await tester.drag(verticalScrollFinder, const Offset(0, -1000));
-      await tester.pumpAndSettle();
-
-      final textFinder24 = find.text('24:00');
-      final textRect24 = tester.getRect(textFinder24);
-      final scrollRectVertical = tester.getRect(verticalScrollFinder);
-
-      expect(textRect24.top, greaterThanOrEqualTo(scrollRectVertical.top));
-      expect(textRect24.bottom, lessThanOrEqualTo(scrollRectVertical.bottom));
-
-      final horizontalScrollFinder = find.byWidgetPredicate(
-        (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.horizontal
-      );
-      await tester.drag(horizontalScrollFinder, const Offset(-500, 0));
-      await tester.pumpAndSettle();
-
-      for (final dayText in ['토', '일']) {
-        final dayFinder = find.text(dayText);
-        final dayRect = tester.getRect(dayFinder);
-        final horizRect = tester.getRect(horizontalScrollFinder);
-
-        expect(dayRect.left, greaterThanOrEqualTo(horizRect.left));
-        expect(dayRect.right, lessThanOrEqualTo(horizRect.right));
+      for (final day in ['월', '화', '수', '목', '금']) {
+        expect(find.text(day).hitTestable(), findsOneWidget);
       }
+      expect(find.text('토'), findsNothing);
+      expect(find.text('08:00'), findsNothing);
+      expect(find.text('09:00').hitTestable(), findsOneWidget);
+      expect(find.text('12:00').hitTestable(), findsOneWidget);
+      expect(find.text('13:00'), findsNothing);
+      expect(find.text('Room 1'), findsOneWidget);
 
+      final card = tester.widget<Positioned>(find.byWidgetPredicate(
+        (widget) => widget is Positioned && widget.child is GestureDetector,
+      ));
+      expect(card.top, closeTo(20, 0.1));
+      expect(card.height, closeTo(110, 0.1));
+
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      expect(scrollView.scrollDirection, Axis.vertical);
       expect(tester.takeException(), isNull);
     });
 
-  testWidgets('짧은 수업 및 긴 이름 수업 레이아웃 및 상세 정보 검증', (WidgetTester tester) async {
-    final shortLesson = Lesson(
-      id: 'S1', name: '짧은', dayOfWeek: 1, 
-      startHour: 9, startMinute: 0, endHour: 9, endMinute: 15, classroom: 'Room 1'
-    );
-    final longNameLesson = Lesson(
-      id: 'L1', name: '매우 긴 수업 이름이 들어간 경우 말줄임 테스트', dayOfWeek: 2,
-      startHour: 10, startMinute: 0, endHour: 11, endMinute: 0, classroom: 'Room 2'
-    );
-
-    final placements = [
-      LessonPlacement(lesson: shortLesson, groupIndex: 0, columnIndex: 0, columnCount: 1),
-      LessonPlacement(lesson: longNameLesson, groupIndex: 1, columnIndex: 0, columnCount: 1),
-    ];
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: SizedBox(
-              width: 375,
-              height: 600,
-              child: WeeklyScheduleGrid(
-                hourHeight: 60.0,
-                placements: placements,
-              ),
-            ),
-          ),
+    testWidgets('야간 수업까지 포함하고 필요하면 세로로 스크롤한다', (tester) async {
+      final lessons = [
+        Lesson(
+          id: 'day',
+          name: '오전 수업',
+          classroom: 'Room 1',
+          dayOfWeek: DateTime.monday,
+          startHour: 9,
+          startMinute: 30,
+          endHour: 10,
+          endMinute: 30,
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+        Lesson(
+          id: 'night',
+          name: '야간 수업',
+          classroom: 'Room 2',
+          dayOfWeek: DateTime.friday,
+          startHour: 22,
+          startMinute: 45,
+          endHour: 23,
+          endMinute: 20,
+        ),
+      ];
 
-    // 1. 짧은 수업 검증: 시간은 안 보여야 함 (height < requiredHeightForTwoLines)
-    expect(find.text('짧은'), findsOneWidget);
-    expect(find.text('09:00'), findsNothing); 
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: WeeklyScheduleGrid(placements: computeAllPlacements(lessons: lessons)),
+        ),
+      ));
 
-    // 2. 긴 이름 수업 검증: 이름은 보이고 시간도 보여야 함
-    expect(find.textContaining('매우 긴 수업 이름이'), findsOneWidget);
-    expect(find.text('10:00'), findsOneWidget);
+      final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
+      expect(scrollable.position.pixels, 0);
+      expect(find.text('09:00').hitTestable(), findsOneWidget);
+      expect(find.text('24:00'), findsOneWidget);
 
-    // 3. 클릭 시 상세 정보 다이얼로그 확인
-    await tester.tap(find.text('짧은'));
-    await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('Room 1'), findsOneWidget);
+      await tester.ensureVisible(find.text('24:00'));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('닫기'));
-    await tester.pumpAndSettle();
-  });
+      expect(find.text('야간 수업').hitTestable(), findsOneWidget);
+      expect(find.text('24:00').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('표시할 수업이 없으면 안내만 표시한다', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(body: WeeklyScheduleGrid()),
+      ));
+
+      expect(find.text('시간표에 표시할 수업이 없습니다.'), findsOneWidget);
+      expect(find.byType(SingleChildScrollView), findsNothing);
+      expect(find.text('00:00'), findsNothing);
+    });
+
+    testWidgets('짧은 수업은 수업명을 표시하고 상세에서 강의실을 확인한다', (tester) async {
+      final lessons = [
+        Lesson(
+          id: 'short',
+          name: '짧은 수업',
+          classroom: 'Room 1',
+          dayOfWeek: DateTime.monday,
+          startHour: 9,
+          startMinute: 0,
+          endHour: 9,
+          endMinute: 15,
+        ),
+      ];
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: WeeklyScheduleGrid(placements: computeAllPlacements(lessons: lessons)),
+        ),
+      ));
+
+      expect(find.text('짧은 수업'), findsOneWidget);
+      expect(find.text('Room 1'), findsNothing);
+      await tester.tap(find.text('짧은 수업'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('강의실: Room 1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 
