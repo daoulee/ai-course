@@ -1,0 +1,55 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Allow students to read only their own document via get, denying list/queries
+    match /students/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+
+      // Lessons subcollection management
+      match /lessons/{lessonId} {
+        // Allow read (get/list) only for the owner
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow delete: if request.auth != null && request.auth.uid == uid;
+        
+        // Allow creation only with strict validation
+        allow create: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.id == lessonId
+          && request.resource.data.name is string 
+          && request.resource.data.name.matches('.*\\S.*')
+          && request.resource.data.name.size() < 100
+          && request.resource.data.classroom is string 
+          && request.resource.data.classroom.matches('.*\\S.*')
+          && request.resource.data.classroom.size() < 100
+          && request.resource.data.dayOfWeek is int 
+          && request.resource.data.dayOfWeek >= 1 
+          && request.resource.data.dayOfWeek <= 7
+          && request.resource.data.startHour is int 
+          && request.resource.data.startHour >= 0 
+          && request.resource.data.startHour <= 23
+          && request.resource.data.startMinute is int 
+          && request.resource.data.startMinute >= 0 
+          && request.resource.data.startMinute <= 59
+          // Validate end time if provided
+          && (
+            (request.resource.data.endHour == null && request.resource.data.endMinute == null) ||
+            (
+              request.resource.data.endHour is int && request.resource.data.endHour >= 0 && request.resource.data.endHour <= 23 &&
+              request.resource.data.endMinute is int && request.resource.data.endMinute >= 0 && request.resource.data.endMinute <= 59 &&
+              (request.resource.data.endHour * 60 + request.resource.data.endMinute) > (request.resource.data.startHour * 60 + request.resource.data.startMinute)
+            )
+          )
+          // Ensure only the exact required keys are present
+          && request.resource.data.keys().hasAll(['id', 'name', 'dayOfWeek', 'startHour', 'startMinute', 'classroom', 'endHour', 'endMinute'])
+          && request.resource.data.keys().hasOnly(['id', 'name', 'dayOfWeek', 'startHour', 'startMinute', 'classroom', 'endHour', 'endMinute']);
+      }
+    }
+  }
+}
+
