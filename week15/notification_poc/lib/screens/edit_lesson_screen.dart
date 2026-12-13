@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/lesson.dart';
-import '../services/storage_service.dart';
+import '../services/firestore_lesson_repository.dart';
 import '../services/lesson_notification_service.dart';
 import '../notification_service.dart';
 import '../services/notification_id_store.dart';
 
 class EditLessonScreen extends StatefulWidget {
-  final StorageService storageService;
+  final ILessonRepository storageService;
   final LessonNotificationService notificationService;
   final NotificationService notificationServiceInstance;
   final NotificationIdStore idStore;
@@ -86,9 +86,7 @@ class _EditLessonScreenState extends State<EditLessonScreen> {
           throw Exception("입력된 값이 유효하지 않습니다.");
         }
 
-        final currentLessons = await widget.storageService.getLessons();
-        final updatedLessons = [...currentLessons, newLesson];
-        await widget.storageService.saveLessons(updatedLessons);
+        await widget.storageService.saveLesson(newLesson);
         
         if (mounted) {
           setState(() {

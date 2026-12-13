@@ -1,9 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/student_profile.dart';
-import '../services/storage_service.dart';
+import '../services/firestore_lesson_repository.dart';
 import 'home_screen.dart';
 import 'edit_lesson_screen.dart';
 import 'notification_poc_screen.dart';
@@ -12,6 +14,7 @@ import '../services/student_photo_storage.dart';
 import '../notification_service.dart';
 import '../services/notification_id_store.dart';
 import '../services/lesson_notification_service.dart';
+import '../services/class_notification_settings_manager.dart';
 
 
 class AuthenticatedStudentHome extends StatefulWidget {
@@ -29,7 +32,7 @@ class AuthenticatedStudentHome extends StatefulWidget {
 }
 
 class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
-  StorageService? _storageService;
+  ILessonRepository? _storageService;
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -58,7 +61,11 @@ class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
         }
       }
 
-      final storage = StorageService(prefs, accountUid: widget.profile.uid);
+      final storage = FirestoreLessonRepository(
+        firestore: FirebaseFirestore.instance,
+        auth: FirebaseAuth.instance,
+        accountUid: widget.profile.uid,
+      );
       final reminderWarning = await _refreshExistingReminders(storage, prefs);
       if (!mounted) return;
       setState(() {
@@ -85,7 +92,7 @@ class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
     }
   }
 
-  Future<String?> _refreshExistingReminders(StorageService storage, SharedPreferences prefs) async {
+  Future<String?> _refreshExistingReminders(ILessonRepository storage, SharedPreferences prefs) async {
     try {
       final lessons = await storage.getLessons();
       if (lessons.isEmpty) return null;
@@ -98,7 +105,13 @@ class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
         return '정확한 알람 권한이 없어 기존 수업 알림을 갱신하지 못했습니다.';
       }
       final ids = NotificationIdStore(prefs, accountUid: widget.profile.uid);
-      final service = LessonNotificationService(notificationService: notifications, idStore: ids);
+      final service = LessonNotificationService(
+        notificationService: notifications, 
+        idStore: ids,
+        settingsManager: ClassNotificationSettingsManager(prefs),
+        accountUid: widget.profile.uid,
+      );
+
       final failed = await service.refreshReminders(lessons);
       return failed.isEmpty ? null : '일부 수업의 알림을 갱신하지 못했습니다.';
     } catch (_) {
@@ -150,7 +163,18 @@ class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
         await LessonNotificationService(
           notificationService: notificationService,
           idStore: idStore,
+          settingsManager: ClassNotificationSettingsManager(prefs),
+          accountUid: widget.profile.uid,
         ).cancelLessonNotification(lessonId);
+      },
+      onNotificationSettingsSaved: () async {
+        final prefs = await SharedPreferences.getInstance();
+        final warning = await _refreshExistingReminders(storage, prefs);
+        if (warning != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(warning)),
+          );
+        }
       },
       onNavigateToEdit: () async {
         try {
@@ -164,6 +188,8 @@ class _AuthenticatedStudentHomeState extends State<AuthenticatedStudentHome> {
           final lessonNotificationService = LessonNotificationService(
             notificationService: notificationService,
             idStore: idStore,
+            settingsManager: ClassNotificationSettingsManager(prefs),
+            accountUid: widget.profile.uid,
           );
 
           await Navigator.of(context).push(

@@ -1,3 +1,4 @@
+import 'package:notification_poc/services/firestore_lesson_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_poc/models/lesson.dart';
@@ -62,7 +63,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: true,
             onCancelLessonNotification: onCancelLessonNotification,
           ),

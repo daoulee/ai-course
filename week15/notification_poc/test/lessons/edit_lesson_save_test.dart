@@ -1,3 +1,4 @@
+import 'package:notification_poc/services/firestore_lesson_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_poc/models/lesson.dart';
@@ -69,7 +70,7 @@ void main() {
                   context,
                   MaterialPageRoute(
                     builder: (context) => EditLessonScreen(
-                      storageService: fakeStorage, notificationService: FakeLessonNotificationService(), notificationServiceInstance: FakeNotificationService(), idStore: FakeNotificationIdStore(),
+                      storageService: LocalLessonRepository(fakeStorage), notificationService: FakeLessonNotificationService(), notificationServiceInstance: FakeNotificationService(), idStore: FakeNotificationIdStore(),
                     ),
                   ),
                 );

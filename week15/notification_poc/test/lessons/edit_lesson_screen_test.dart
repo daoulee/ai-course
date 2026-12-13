@@ -1,3 +1,4 @@
+import 'package:notification_poc/services/firestore_lesson_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_poc/models/lesson.dart';
@@ -70,7 +71,7 @@ void main() {
       // 2. EditLessonScreen 빌드
       await tester.pumpWidget(MaterialApp(
         home: EditLessonScreen(
-          storageService: fakeStorage,
+          storageService: LocalLessonRepository(fakeStorage),
           notificationService: mockLessonNotificationService,
           notificationServiceInstance: mockNotificationService,
           idStore: mockIdStore,
@@ -97,7 +98,7 @@ void main() {
     testWidgets('시작 시각과 같은 종료 시각을 선택하면 저장이 차단된다', (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: EditLessonScreen(
-          storageService: fakeStorage,
+          storageService: LocalLessonRepository(fakeStorage),
           notificationService: mockLessonNotificationService,
           notificationServiceInstance: mockNotificationService,
           idStore: mockIdStore,
@@ -129,7 +130,7 @@ void main() {
       // 2. EditLessonScreen 빌드
       await tester.pumpWidget(MaterialApp(
         home: EditLessonScreen(
-          storageService: fakeStorage,
+          storageService: LocalLessonRepository(fakeStorage),
           notificationService: mockLessonNotificationService,
           notificationServiceInstance: mockNotificationService,
           idStore: mockIdStore,

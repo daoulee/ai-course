@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/lesson.dart';
-import '../services/storage_service.dart';
+import '../services/firestore_lesson_repository.dart';
 
 /// 모든 요일의 수업을 조회하고 관리하는 화면
 class AllLessonsScreen extends StatefulWidget {
-  final StorageService storageService;
+  final ILessonRepository storageService;
   final bool showAppBar;
 
   final Future<void> Function(String)? onCancelLessonNotification;
@@ -90,7 +90,7 @@ class _AllLessonsScreenState extends State<AllLessonsScreen> {
 
     try {
       // 1. 실제 데이터 삭제 시도
-      await widget.storageService.deleteLessonById(id);
+      await widget.storageService.deleteLesson(id);
       
       // 2. 알림 취소 콜백 호출 시도
       bool cancelNotificationSuccess = widget.onCancelLessonNotification != null;

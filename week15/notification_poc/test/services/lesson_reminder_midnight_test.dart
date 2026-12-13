@@ -117,8 +117,8 @@ void main() {
 
       expect(scheduled['id'], 999);
       expect(scheduled['scheduledTime'], expectedReminderTime);
-      expect(scheduled['title'], '출석 확인 알림');
-      expect(scheduled['body'], contains('출석을 확인해 주세요'));
+      expect(scheduled['title'], 'Midnight Lesson');
+      expect(scheduled['body'], '00:05 시작 · 출석을 확인해 주세요');
       expect(scheduled['matchDateTimeComponents'], DateTimeComponents.dayOfWeekAndTime);
     });
   });

@@ -1,3 +1,6 @@
+import 'package:notification_poc/screens/student_account_activation_screen.dart';
+import 'package:notification_poc/screens/student_sign_up_screen.dart';
+
 import 'package:flutter/material.dart';
 
 /// A student login screen that takes an asynchronous login callback.
@@ -77,6 +80,27 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
       }
     }
   }
+  Future<void> _handleActivateAccount() async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const StudentAccountActivationScreen(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (result == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('비밀번호가 변경됐어요. 새 비밀번호로 로그인해 주세요.'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+
 
 
   @override
@@ -198,6 +222,25 @@ class _StudentLoginScreenState extends State<StudentLoginScreen> {
                             ),
                           )
                         : const Text('로그인', style: TextStyle(fontSize: 18)),
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: _isLoading ? null : _handleActivateAccount,
+                    child: const Text('비밀번호 변경'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const StudentSignUpScreen(),
+                              ),
+                            );
+                          },
+                    child: const Text('회원가입'),
                   ),
                   const SizedBox(height: 24),
                 ],

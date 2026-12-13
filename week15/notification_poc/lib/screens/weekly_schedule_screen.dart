@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:notification_poc/models/lesson.dart';
-import 'package:notification_poc/services/storage_service.dart';
+import 'package:notification_poc/services/firestore_lesson_repository.dart';
 import 'package:notification_poc/screens/all_lessons_screen.dart';
 import 'package:notification_poc/screens/daily_lesson_list.dart';
 import 'package:notification_poc/screens/weekly_schedule_grid.dart';
@@ -10,7 +10,7 @@ import 'package:notification_poc/utils/schedule_week.dart';
 enum ScheduleLoadState { loading, success, empty, error }
 
 class WeeklyScheduleScreen extends StatefulWidget {
-  final StorageService storageService;
+  final ILessonRepository storageService;
   final Future<void> Function(String)? onCancelLessonNotification;
 
   const WeeklyScheduleScreen({

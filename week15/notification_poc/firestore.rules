@@ -10,7 +10,26 @@ service cloud.firestore {
     // Allow students to read only their own document via get, denying list/queries
     match /students/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
-      allow write: if false;
+      
+      // Profile creation rule
+      allow create: if request.auth != null 
+        && request.auth.uid == uid
+        // Required fields and types
+        && request.resource.data.name is string 
+        && request.resource.data.studentId is string
+        && request.resource.data.department is string
+        // Non-empty (not just whitespace) validation
+        && request.resource.data.name.trim().size() > 0
+        && request.resource.data.department.trim().size() > 0
+        // Student ID must be numeric
+        && request.resource.data.studentId.matches('^[0-9]+$')
+        // Email must match exactly: studentId + '@students.invalid'
+        && request.auth.token.email == request.resource.data.studentId + '@students.invalid'
+        // Only these three fields are allowed
+        && request.resource.data.keys().hasOnly(['name', 'studentId', 'department']);
+
+      // Explicitly deny update and delete
+      allow update, delete: if false;
 
       // Lessons subcollection management
       match /lessons/{lessonId} {

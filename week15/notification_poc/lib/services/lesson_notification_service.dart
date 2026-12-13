@@ -3,96 +3,174 @@ import '../models/lesson.dart';
 import '../notification_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'notification_id_store.dart';
+import '../utils/notification_time_calculator.dart';
+import 'class_notification_settings_manager.dart';
 
 /// 수업의 일정에 맞춰 로컬 알림을 관리하는 서비스입니다.
 class LessonNotificationService {
   final NotificationService _notificationService;
   final NotificationIdStore _idStore;
+  final ClassNotificationSettingsManager? _settingsManager;
+  final String? _accountUid;
 
   LessonNotificationService({
     required NotificationService notificationService,
     required NotificationIdStore idStore,
+    ClassNotificationSettingsManager? settingsManager,
+    String? accountUid,
   })  : _notificationService = notificationService,
-        _idStore = idStore;
+        _idStore = idStore,
+        _settingsManager = settingsManager,
+        _accountUid = accountUid;
 
   /// 특정 수업에 대한 알림을 예약합니다.
-  /// 
-  /// [성공] 알림이 예약되면 void를 반환합니다.
-  /// [실패] 권한 문제나 예약 실패 시 구체적인 Exception을 던집니다.
   Future<void> scheduleLessonNotification(Lesson lesson) async {
-    // 1. 알림 ID 가져오기 (이미 있으면 기존 ID 사용, 없으면 생성)
-    final int notificationId = await _idStore.getOrCreateNotificationId(lesson.id);
+    // 1. 사용자 설정 로드
+    final settings = _getSettings();
 
-    // 2. 다음 예약 시간 계산 (수업 시작 10분 전)
-    final DateTime nextOccurrence = _calculateNextOccurrence(lesson);
-    DateTime scheduledTime = DateTime(
-      nextOccurrence.year,
-      nextOccurrence.month,
-      nextOccurrence.day,
-      nextOccurrence.hour,
-      nextOccurrence.minute,
-    ).subtract(const Duration(minutes: 10));
+    // 2. 수업 시작 시각 구성 (다음 발생 시각 기준)
+    final DateTime lessonStartTime = _getLessonStartTime(lesson);
 
-    // 만약 10분 전으로 뺐을 때 현재보다 과거가 된다면, 다음 주 동일 시각으로 조정 (요일 경계 보존)
-    if (!scheduledTime.isAfter(DateTime.now())) {
-      scheduledTime = scheduledTime.add(const Duration(days: 7));
-    }
-
-    // 3. 알림 예약 실행 (주간 반복 적용)
-    await _notificationService.scheduleNotification(
-      id: notificationId,
-      scheduledTime: scheduledTime,
-      title: '출석 확인 알림',
-      body: '${lesson.name} ${lesson.startHour.toString().padLeft(2, '0')}:${lesson.startMinute.toString().padLeft(2, '0')} - 출석을 확인해 주세요',
-      matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+    // 3. NotificationTimeCalculator를 이용해 예약할 시각 목록 계산
+    final List<Map<String, dynamic>> notificationTasks = NotificationTimeCalculator.calculateWeeklyNotificationTimesWithSlots(
+      lessonStartTime: lessonStartTime,
+      timeBeforeMinutes: settings.timeBeforeMinutes,
+      isRepeatEnabled: settings.isRepeatEnabled,
+      repeatCount: settings.repeatCount,
     );
+
+    // 4. 알림 예약 실행
+    for (final taskInfo in notificationTasks) {
+      final DateTime scheduledTime = taskInfo['time'];
+      final int slot = taskInfo['slot'];
+      
+      // 수업 시작 시각과 같거나 그 이후인 추가 알림은 예약하지 마.
+
+      final int notificationId = (slot == 0)
+          ? await _idStore.getOrCreateNotificationId(lesson.id)
+          : await _idStore.getOrCreateAdditionalNotificationId(lesson.id, slot);
+
+      await _notificationService.scheduleNotification(
+        id: notificationId,
+        scheduledTime: scheduledTime,
+        title: lesson.name,
+        body: '${lesson.startHour.toString().padLeft(2, '0')}:${lesson.startMinute.toString().padLeft(2, '0')} 시작 · 출석을 확인해 주세요',
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+      );
+    }
   }
 
   /// 모든 수업에 대해 알림을 재설정합니다. (앱 재시작 시 사용)
   Future<void> rescheduleAllNotifications(List<Lesson> lessons) async {
-    for (final lesson in lessons) {
-      try {
-        await scheduleLessonNotification(lesson);
-      } catch (e) {
-        // 개별 수업 예약 실패가 전체 프로세스를 중단시키지 않도록 로그만 남깁니다.
-        debugPrint('Failed to reschedule notification for lesson ${lesson.id}: $e');
-      }
+    final failedLessons = await refreshReminders(lessons);
+    if (failedLessons.isNotEmpty) {
+      debugPrint('Failed to reschedule notifications for lessons: $failedLessons');
     }
   }
 
-
+  /// 기존 방식과의 호환성을 위해 유지 (내부적으로 scheduleLessonNotification 활용 권장)
+  /// 호출자에게 예약 실패 시 exception을 전달합니다.
   Future<List<String>> refreshReminders(List<Lesson> lessons) async {
     final failedIds = <String>[];
     for (final lesson in lessons) {
       try {
-        await scheduleLessonNotification(lesson);
+        // 1. 기존 ID 정보 로드
+        final int? mainId = await _idStore.getNotificationId(lesson.id);
+        final List<int?> slotIds = await Future.wait(
+          List.generate(3, (i) => _idStore.getAdditionalNotificationId(lesson.id, i + 1)),
+        );
+
+         // 2. 새로운 알림 시간 계산
+        final settings = _getSettings();
+        final lessonStartTime = _getLessonStartTime(lesson);
+        final notificationTasks = NotificationTimeCalculator.calculateWeeklyNotificationTimesWithSlots(
+          lessonStartTime: lessonStartTime,
+          timeBeforeMinutes: settings.timeBeforeMinutes,
+          isRepeatEnabled: settings.isRepeatEnabled,
+          repeatCount: settings.repeatCount,
+        );
+
+        // 3. 새로운 작업 리스트 생성 (기존 ID 재사용)
+        final List<_NotificationTask> tasks = [];
+        for (final taskInfo in notificationTasks) {
+          final scheduledTime = taskInfo['time'];
+          final int slot = taskInfo['slot'];
+
+          // 수업 시작 시각과 같거나 그 이후인 추가 알림은 예약하지 마.
+
+          int? targetId;
+          if (slot == 0) {
+            targetId = mainId ?? await _idStore.getOrCreateNotificationId(lesson.id);
+          } else if (slot >= 1 && slot <= 3) {
+            targetId = slotIds[slot - 1] ?? await _idStore.getOrCreateAdditionalNotificationId(lesson.id, slot);
+          }
+
+          if (targetId != null) {
+            tasks.add(_NotificationTask(id: targetId, time: scheduledTime, index: slot));
+          }
+        }
+
+        // 4. 불필요해진 슬롯 취소
+        final Set<int> activeTaskIds = tasks.map((e) => e.id).toSet();
+        if (mainId != null && !activeTaskIds.contains(mainId)) {
+          await _notificationService.cancelNotification(mainId);
+        }
+        for (int i = 0; i < slotIds.length; i++) {
+          final slotId = slotIds[i];
+          if (slotId != null && !activeTaskIds.contains(slotId)) {
+            await _notificationService.cancelNotification(slotId);
+          }
+        }
+
+        // 5. 새로운 시간으로 알림 재등록
+        for (final task in tasks) {
+          await _notificationService.scheduleNotification(
+            id: task.id,
+            scheduledTime: task.time,
+            title: lesson.name,
+            body: '${lesson.startHour.toString().padLeft(2, '0')}:${lesson.startMinute.toString().padLeft(2, '0')} 시작 · 출석을 확인해 주세요',
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          );
+        }
       } catch (error) {
+        debugPrint('Failed to refresh reminders for lesson ${lesson.id}: $error');
         failedIds.add(lesson.id);
       }
     }
     return failedIds;
   }
 
-
   /// 수업의 알림을 취소합니다.
-  /// 취소에 성공했을 때만 매핑을 삭제하며, 실패 시 매핑은 유지합니다.
   Future<void> cancelLessonNotification(String lessonId) async {
-    final id = await _idStore.getNotificationId(lessonId);
-    if (id == null) return;
+    final int? mainId = await _idStore.getNotificationId(lessonId);
+    
+    final List<int> idsToCancel = [];
+    if (mainId != null) {
+      idsToCancel.add(mainId);
+    }
+
+    for (int slot = 1; slot <= 3; slot++) {
+      final int? slotId = await _idStore.getAdditionalNotificationId(lessonId, slot);
+      if (slotId != null) {
+        idsToCancel.add(slotId);
+      }
+    }
+
+    if (idsToCancel.isEmpty) return;
 
     try {
-      await _notificationService.cancelNotification(id);
+      for (final id in idsToCancel) {
+        await _notificationService.cancelNotification(id);
+      }
       await _idStore.removeNotificationIdMapping(lessonId);
     } catch (e) {
       debugPrint('Failed to cancel notification for lesson $lessonId: $e');
       rethrow;
     }
   }
-DateTime _calculateNextOccurrence(Lesson lesson) {
 
+  DateTime _calculateNextOccurrence(Lesson lesson) {
     final now = DateTime.now();
-    
-    // 1. 일단 오늘 날짜의 해당 시각으로 설정
     DateTime scheduledDate = DateTime(
       now.year,
       now.month,
@@ -101,22 +179,52 @@ DateTime _calculateNextOccurrence(Lesson lesson) {
       lesson.startMinute,
     );
 
-    // 2. 요일 차이 계산 (DateTime.monday = 1, ..., DateTime.sunday = 7)
-    // Lesson.dayOfWeek (1:월 ... 7:일) 와 동일하다고 가정
     int daysUntil = lesson.dayOfWeek - now.weekday;
-    
-    // 만약 계산된 요일이 오늘보다 이전이거나, 오늘인데 시간이 이미 지났다면 다음 주로 넘김
     if (daysUntil < 0 || (daysUntil == 0 && scheduledDate.isBefore(now))) {
       daysUntil += 7;
     }
     
     scheduledDate = scheduledDate.add(Duration(days: daysUntil));
 
-    // 3. 최종 검증 (매우 드문 edge case: 날짜 계산 후 시간이 과거가 된 경우)
     if (scheduledDate.isBefore(now)) {
       scheduledDate = scheduledDate.add(const Duration(days: 7));
     }
 
     return scheduledDate;
   }
+
+  NotificationSettings _getSettings() {
+    return (_accountUid != null && _settingsManager != null)
+        ? _settingsManager!.getSettings(_accountUid!)
+        : NotificationSettings(timeBeforeMinutes: 10, isRepeatEnabled: false, repeatCount: 0);
+  }
+
+  DateTime _getLessonStartTime(Lesson lesson) {
+    final nextOccurrence = _calculateNextOccurrence(lesson);
+    return DateTime(
+      nextOccurrence.year,
+      nextOccurrence.month,
+      nextOccurrence.day,
+      lesson.startHour,
+      lesson.startMinute,
+    );
+  }
+
+  List<DateTime> _getNotificationTimes(DateTime lessonStartTime, NotificationSettings settings) {
+    return NotificationTimeCalculator.calculateNotificationTimes(
+      lessonStartTime: lessonStartTime,
+      timeBeforeMinutes: settings.timeBeforeMinutes,
+      isRepeatEnabled: settings.isRepeatEnabled,
+      repeatCount: settings.repeatCount,
+    );
+  }
 }
+
+class _NotificationTask {
+  final int id;
+  final DateTime time;
+  final int index;
+
+  _NotificationTask({required this.id, required this.time, required this.index});
+}
+

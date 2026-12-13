@@ -3,13 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/lesson.dart';
 import '../models/student_profile.dart';
+import '../notification_service.dart';
 
-import '../services/storage_service.dart';
+import '../services/firestore_lesson_repository.dart';
 import '../utils/lesson_calculator.dart';
 import 'all_lessons_screen.dart';
 import 'package:notification_poc/screens/weekly_schedule_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/student_info_storage.dart';
+import '../screens/settings/notification_settings_screen.dart';
+import '../services/class_notification_settings_manager.dart';
 import 'student_info_edit_screen.dart';
 import 'virtual_student_qr_screen.dart';
 import '../widgets/student_id_card.dart';
@@ -19,12 +22,13 @@ import 'shuttle_official_screen.dart';
 
 /// 홈 화면: 다음 수업 요약, 오늘 수업 리스트 및 전체 수업 관리
 class HomeScreen extends StatefulWidget {
-  final StorageService storageService;
+  final ILessonRepository storageService;
   final Future<void> Function() onNavigateToEdit;
   final VoidCallback onNavigateToPoc;
   final StudentProfile? authenticatedProfile;
   final VoidCallback? onLogout;
   final Future<void> Function(String)? onCancelLessonNotification;
+  final Future<void> Function()? onNotificationSettingsSaved;
 
   const HomeScreen({
     super.key,
@@ -34,6 +38,7 @@ class HomeScreen extends StatefulWidget {
     this.authenticatedProfile,
     this.onLogout,
     this.onCancelLessonNotification,
+    this.onNotificationSettingsSaved,
   });
 
   @override
@@ -42,18 +47,22 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentTab = 1; // 1: Home
+  String _notificationStatusText = '알림 권한 확인 중…';
   List<Lesson> _allLessons = [];
   List<Lesson> _todayLessons = [];
   NextLessonResult? _nextLessonResult;
   bool _isLoading = true;
   String? _errorMessage;
-  Timer? _refreshTimer;
-
   // 학생 정보 상태 필드
   late StudentInfoStorage _studentInfoStorage;
   String _studentName = '';
   String _studentDept = '';
   String _studentId = '';
+
+  // 알림 설정 매니저
+  late ClassNotificationSettingsManager _settingsManager;
+
+  Timer? _refreshTimer;
 
   @override
   void initState() {
@@ -67,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _initStudentInfoStorage() async {
     final prefs = await SharedPreferences.getInstance();
     _studentInfoStorage = StudentInfoStorage(prefs);
+    _settingsManager = ClassNotificationSettingsManager(prefs);
     _loadStudentInfo(); // 학생 정보 로드
   }
 
@@ -90,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadLessons();
+      if (_currentTab == 3) _checkNotificationPermission();
     }
   }
 
@@ -215,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           setState(() {
             _currentTab = index;
           });
+          if (index == 3) _checkNotificationPermission();
         },
         items: const [
           BottomNavigationBarItem(
@@ -228,6 +240,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           BottomNavigationBarItem(
             icon: Icon(LucideIcons.user),
             label: '학생 정보',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(LucideIcons.settings),
+            label: '설정',
           ),
         ],
       ),
@@ -246,9 +262,74 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       case 2:
         return _buildStudentInfoView();
+      case 3:
+        return _buildSettingsView();
       default:
         return _buildBody();
     }
+  }
+
+  Future<void> _checkNotificationPermission() async {
+    try {
+      final isGranted =
+          await NotificationService().isNotificationPermissionGranted();
+      if (!mounted) return;
+      setState(() {
+        _notificationStatusText = isGranted ? '알림 허용됨' : '알림 꺼짐';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _notificationStatusText = '알림 권한 확인 실패';
+      });
+    }
+  }
+
+  Widget _buildSettingsView() {
+    final profile = widget.authenticatedProfile;
+    final onLogout = widget.onLogout;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        ListTile(
+          leading: const Icon(LucideIcons.user),
+          title: Text(profile?.name ?? '로그인 정보 없음'),
+          subtitle: profile == null ? null : Text(profile.department),
+        ),
+        ListTile(
+          leading: const Icon(Icons.notifications_outlined),
+          title: const Text('수업 알림'),
+          subtitle: InkWell(
+            onTap: () async {
+              if (profile == null) return;
+              final result = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => NotificationSettingsScreen(
+                    profile: profile,
+                    settingsManager: _settingsManager,
+                  ),
+                ),
+              );
+              if (mounted) {
+                if (result == true && widget.onNotificationSettingsSaved != null) {
+                  await widget.onNotificationSettingsSaved!();
+                }
+                _checkNotificationPermission();
+              }
+            },
+            child: Text(_notificationStatusText, style: const TextStyle(color: Color(0xFF007FB5))),
+          ),
+        ),
+        if (onLogout != null)
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('로그아웃'),
+            onTap: onLogout,
+          ),
+      ],
+    );
   }
 
   Widget _buildStudentInfoView() {
@@ -278,7 +359,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             context,
             MaterialPageRoute(builder: (context) => const VirtualStudentQrScreen()),
           ),
-          child: _buildStudentCard(LucideIcons.qrCode, "학생증 QR", "가상 QR · 실제 인증 불가"),
+          child: _buildStudentCard(LucideIcons.qrCode, "학생증 QR"),
         ),
         if (widget.onLogout != null)
           TextButton(
@@ -289,7 +370,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildStudentCard(IconData icon, String title, String subtitle) {
+  Widget _buildStudentCard(IconData icon, String title, [String? subtitle]) {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -307,7 +388,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Icon(icon, color: const Color(0xFF007FB5), size: 24),
         ),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(subtitle, style: const TextStyle(color: Colors.grey)),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle, style: const TextStyle(color: Colors.grey)),
       ),
     );
   }
@@ -642,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _handleDelete(String id) async {
     try {
-      await widget.storageService.deleteLessonById(id);
+      await widget.storageService.deleteLesson(id);
       
       // 저장소 삭제 성공 후 로직
       bool cancelFailed = widget.onCancelLessonNotification == null;

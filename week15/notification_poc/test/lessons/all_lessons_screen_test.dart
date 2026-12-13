@@ -1,3 +1,4 @@
+import 'package:notification_poc/services/firestore_lesson_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_poc/screens/all_lessons_screen.dart';
@@ -63,7 +64,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: false, // 시간표 모드
           ),
         ),
@@ -90,7 +91,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: false,
           ),
         ),
@@ -128,7 +129,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: false,
           ),
         ),
@@ -152,7 +153,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: true, // 관리 모드
           ),
         ),
@@ -173,7 +174,7 @@ void main() {
       final lesson = Lesson(id: '99', name: '삭제 실패 테스트 수업', dayOfWeek: 1, startHour: 13, startMinute: 0, classroom: 'Z9');
       fakeStorage.lessons = [lesson];
       fakeStorage.failDelete = true;
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AllLessonsScreen(storageService: fakeStorage, showAppBar: true))));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AllLessonsScreen(storageService: LocalLessonRepository(fakeStorage), showAppBar: true))));
       await tester.pumpAndSettle();
       expect(find.text('삭제 실패 테스트 수업'), findsOneWidget);
       await tester.tap(find.byIcon(LucideIcons.trash2));
@@ -201,7 +202,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: AllLessonsScreen(
-            storageService: fakeStorage,
+            storageService: LocalLessonRepository(fakeStorage),
             showAppBar: true,
             onCancelLessonNotification: onCancelLessonNotification,
           ),
